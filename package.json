@@ -1,14 +1,11 @@
 {
-  "name": "image-blaster-workspace",
+  "name": "blender-blaster",
   "private": true,
-  "workspaces": [
-    "app"
-  ],
   "scripts": {
-    "dev": "bun --cwd=app run dev",
-    "build": "bun --cwd=app run build",
-    "preview": "bun --cwd=app run preview",
-    "test": "bun --cwd=app run test",
-    "typecheck": "bun --cwd=app run typecheck"
+    "check-mcp": "lsof -i :9876 -sTCP:LISTEN -n -P",
+    "review-video": "node .claude/scripts/video-review/glm-video-review.mjs"
+  },
+  "dependencies": {
+    "@openrouter/sdk": "^0.13.22"
   }
 }

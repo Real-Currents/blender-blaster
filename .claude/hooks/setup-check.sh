@@ -61,12 +61,19 @@ if [ "$missing_env_key" -eq 1 ]; then
   fi
 fi
 
+# --- Blender MCP check ---
+if lsof -i :9876 -sTCP:LISTEN -n -P > /dev/null 2>&1; then
+  echo "Blender MCP: connected (port 9876)"
+else
+  echo "⚠️  Blender MCP: NOT running. Start Blender with the MCP add-on enabled (add-on connects on port 9876)."
+fi
+
 # --- worlds/ status ---
 if [ -d worlds ] && [ "$(ls worlds/ 2>/dev/null | wc -l | tr -d ' ')" -gt 0 ]; then
   WORLD_LIST=$(ls worlds/)
   echo "Worlds available: $(echo "$WORLD_LIST" | wc -l | tr -d ' ') — $(echo "$WORLD_LIST" | tr '\n' ' ')"
 else
-  echo "No worlds yet. Use /image-blast-project to set up a project, then Agent(image-blast-world) for non-blocking world generation."
+  echo "No worlds yet. Use /image-blast-project to set up a project, then follow the BLENDER-BLAST order of operations in .claude/rules/project.md."
 fi
 
 # --- input/ staging ---
