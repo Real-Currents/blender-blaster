@@ -69,8 +69,9 @@ Modules can be rebuilt independently. The composition file auto-refreshes linked
 14. Module collection linking — explicitly link new objects into the asset collection
 15. Linked-module orphan trap — edit module .blend headlessly (see `templates/edit_ocean_module.py` for a reusable headless-edit script)
 16. Water physics & look — per-vertex crests vs camera Z; Fresnel: roughness ≠ transparency; wave periodicity (spatial_size, repeat_x/y, depth)
-17. VR180 fisheye camera — sensor_width = 2·r_edge from K polynomial (201.7mm, not 36mm)
-18. Encode & delivery — fps must match scene, VR180 metadata, small-file-as-symptom. **Delivery video must always be full resolution** (≥4096×2048 for VR180 SBS) — `resolution_percentage` is for MCP preview frames only, never for the final encode
+| 17. VR180 fisheye camera — `sensor_width = 2·r_edge` from the K polynomial (201.7mm, not 36mm)
+| 18. Encode & delivery — fps must match scene, VR180 metadata, small-file-as-symptom. **Delivery video must always be full resolution** (≥4096x2048 for VR180 SBS) — `resolution_percentage` is for MCP preview frames only, never for the final encode
+| 19. Cron jobs must self-terminate — never leave a recurring job running after its work is done. LLM-driven `no_agent=false` cron ticks burn credits indefinitely; prefer `no_agent=true` shell scripts with done-markers, or `terminal(background=True)` for bounded tasks.
 
 ## Providers
 

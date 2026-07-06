@@ -17,6 +17,7 @@ When rendering animation sequences longer than ~5 frames that would exceed the M
 - **5 frames per chunk** (the user directed: "render in chunks of 5 frames"). At ~40s/frame × 5 = ~200s, fits within 300s MCP timeout.
 - The cron job must be agent-driven (`no_agent=false`) since it needs to call MCP tools.
 - **Always verify material/scene changes with a test frame before starting the full sequence.** The user caught a 900-frame render that started without verifying the water reflection fix was in place.
+- **CRITICAL — Recurring cron jobs must self-terminate.** Never leave a recurring cron job running after its work is done. LLM-driven `no_agent=false` cron ticks spawn a full agent session every time and will burn OpenRouter credits indefinitely once rendering finishes. **Observed 2026-07-06.** Prefer `no_agent=true` shell scripts with a done-marker, `cronjob(action='pause')` when an LLM agent finishes, or `terminal(background=True, notify_on_complete=True)` for bounded work. See `.claude/rules/blender.md §19` for the full rule.
 
 ## Workflow
 

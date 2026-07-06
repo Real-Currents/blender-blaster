@@ -9,6 +9,8 @@ Render output from a Blender scene for world `$0`.
 
 **NEVER** set `space.shading.type = 'RENDERED'` or trigger viewport rendering with heavy assets loaded. This can crash the system via VRAM exhaustion. See `.claude/rules/blender.md §2`.
 
+**CRITICAL — Recurring cron jobs must self-terminate.** Never leave a recurring cron job running after its work is done. LLM-driven `no_agent=false` cron ticks spawn a full agent session every time, burning OpenRouter credits indefinitely once the task completes. **Observed 2026-07-06:** a "Batch Render Chain" job exhausted OpenRouter credits this way. Prefer `no_agent=true` shell scripts with a done-marker, `cronjob(action='pause')` when an LLM agent finishes its task, or `terminal(background=True, notify_on_complete=True)` for bounded multi-hour work. See `.claude/rules/blender.md §19`.
+
 ## MCP Renders: Show the Result in the Rendering Workspace
 
 Users watch renders live in the GUI — a PNG silently written to disk is invisible to them. Every MCP-triggered render must surface in the Rendering workspace:
