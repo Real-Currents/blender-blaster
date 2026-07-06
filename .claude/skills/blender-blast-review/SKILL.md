@@ -73,10 +73,23 @@ Requires `OPENROUTER_API_KEY` in `.env`. Cost ≈ $0.006 per short clip, ~25s.
 
 Division of labor is therefore fixed: **PSNR (Step 2) is the arbiter of whether motion exists; GLM is the judge of whether it reads right visually.** Never let a GLM "no animation" verdict override a finite-dB PSNR result, and never skip PSNR because GLM said it moves.
 
+## Step 5 — Comparative Video Review (GLM-5V-Turbo, two-video)
+
+When comparing a render against reference footage, send both videos to GLM-5V-Turbo in a single request and ask it to compare specific elements (water, trees, terrain). The script handles base64 inlining of both files:
+
+```bash
+node .claude/scripts/video-review/compare-videos-glm.mjs <reference.mp4> <render.mp4> [--prompt "..."] [--model z-ai/glm-5v-turbo]
+```
+
+The default prompt asks for a water/trees/terrain comparison between reference footage and a Blender VR180 render. Override with `--prompt`. Requires `OPENROUTER_API_KEY`. Cost ≈ $0.01 per comparison (video inputs require $1.00+ balance).
+
+**Important:** GLM's frame-sampling limitation (Step 4 caveat) applies here too — it may report "zero motion" or "no water visible" even when PSNR proves otherwise. Use the comparison for qualitative element assessment (color, texture, shape, placement), not for motion detection. PSNR remains the arbiter of whether motion exists.
+
 ## Report
 
 - Frame spread verdict (pass/fail + which failure)
 - PSNR motion table (adjacent + far pairs)
 - ffprobe summary (codec, fps, resolution, bitrate) + fps-matches-scene confirmation
 - GLM review text verbatim
+- For comparisons: side-by-side element analysis (water, trees, terrain)
 - GO / NO-GO for delivery
