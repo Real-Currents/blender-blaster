@@ -8,12 +8,12 @@ Procedure for reading World/HDRI settings from a reference .blend and applying t
 - A module .blend has a different World setup than the comp file (e.g. Sky Texture vs HDRI Environment Texture)
 - Iterating on lighting: module file needs to match comp file's World settings for standalone previews
 
-## Step 1: Read the Reference File's World Settings (Headless)
+## Step 1: Read the Reference File's World Settings (via MCP)
 
-`blender -b` is fine for reading scene data — the prohibition is only on rendering.
+One instance only: open the reference through the running GUI with `wm.open_mainfile` in its own MCP call (after checking `bpy.data.filepath`/`bpy.data.is_dirty`), or link its scene per `references/scene-graph-assembly.md` for a read that never touches the open file.
 
 ```python
-# /tmp/inspect_world.py — run with: blender -b <reference.blend> -P /tmp/inspect_world.py
+# inspect_world.py — send as the MCP payload after wm.open_mainfile(reference) in its own call
 import bpy, json
 
 scene = bpy.context.scene

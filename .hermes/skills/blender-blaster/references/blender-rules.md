@@ -168,10 +168,9 @@ Without this, `lc_terrain_instance` in the comp file will instance an empty coll
 
 - **Read** linked objects via the instance path:
   `scene.objects['<mod>_instance'].instance_collection.all_objects['Name']`
-- **Write** by editing the module `.blend` headlessly:
-  `blender -b -P script.py` where the script does `bpy.ops.wm.open_mainfile(filepath=module_path)`, edits, then `bpy.ops.wm.save_mainfile()`
-- Linked libraries reload from disk on every CLI render and on comp-file open — module edits are picked up automatically
-- A GUI Blender that has the comp open shows STALE linked values until `lib.reload()` — do not trust the GUI to verify a headless module edit
+- **Write** inside the running GUI Blender via MCP (one instance — never launch a second Blender): `bpy.ops.wm.open_mainfile(filepath=module_path)` in its own MCP call (it blocks until complete), edit, then `bpy.ops.wm.save_mainfile()`, and reopen the comp file afterwards
+- Linked libraries reload from disk on comp-file open — module edits are picked up when the comp reopens
+- A GUI Blender that has the comp open shows STALE linked values until `lib.reload()` or a fresh open of the comp — verify only after reload
 
 ## 16. Water Physics & Look (Ocean Modifier + Fresnel)
 

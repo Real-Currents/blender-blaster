@@ -172,6 +172,7 @@ Without this, `lc_terrain_instance` in the comp file will instance an empty coll
   `blender -b -P script.py` where the script does `bpy.ops.wm.open_mainfile(filepath=module_path)`, edits, then `bpy.ops.wm.save_mainfile()`
 - Linked libraries reload from disk on every CLI render and on comp-file open — module edits are picked up automatically
 - A GUI Blender that has the comp open shows STALE linked values until `lib.reload()` — do not trust the GUI to verify a headless module edit
+- **Make-local doesn't reroute the render.** Making a linked module collection local creates a LOCAL copy, but the collection-instance Empty still instances the LINKED collection, so edits to the copy are a silent no-op (Lake Champlain `water_tint1`: pixel-identical render). Point a local instance at the local collection, and prove every edit is live with a render diff > 0. See `blender-blast-compose` (Make-Local and the Orphan Trap).
 
 ## 16. Water Physics & Look (Ocean Modifier + Fresnel)
 

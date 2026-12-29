@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Template: edit a linked module .blend headlessly.
+"""Template: edit a linked module .blend via MCP in the running GUI Blender.
 
 Used when a comp-file linked module (e.g. lc_water.blend) needs parameter
 changes that can't be applied from the comp-side MCP session due to the
 Linked-Module Orphan Trap (blender-rules.md §15).
 
-Usage:
-    blender -b -P edit_ocean_module.py
+Usage (one instance — never `blender -b`):
+    Send this whole file as the MCP payload AFTER `wm.open_mainfile(module)`
+    has run in its own MCP call, or wrap this file's content in a payload that
+    performs the open first. Afterwards reopen the comp file so linked
+    libraries refresh.
 
 Replace MODULE_PATH, object name, and the edit logic as needed.
 """

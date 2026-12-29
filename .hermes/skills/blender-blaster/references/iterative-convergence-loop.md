@@ -13,7 +13,7 @@ The loop is: inspect → implement → render → compare → improve → repeat
 Each iteration addresses a batch of related gaps (not one-at-a-time, which is too slow):
 
 1. **RESEARCH**: Analyze the specific gap — what does the reference show? What does the render show? What module/material/geometry needs to change?
-2. **IMPLEMENT**: Edit the relevant module `.blend` headlessly (`blender -b -P script.py`). Follow preservation invariant (§7) and linked-module orphan trap (§15).
+2. **IMPLEMENT**: Edit the relevant module `.blend` in the running GUI Blender via MCP (`wm.open_mainfile` → edit → `wm.save_mainfile`; never a second Blender). Follow preservation invariant (§7) and linked-module orphan trap (§15).
 3. **RENDER**: Short test render (60 frames, 50% res) to check the change quickly. Full 900-frame 100% res render only when test passes.
 4. **COMPARE**: Run `video_analyze` (GLM-5V-Turbo) comparing the test render to the reference video. Use `scripts/compare_videos_glm.ts` or two separate `video_analyze` calls.
 5. **EVALUATE**: Did the gap close? If yes, move to next gap. If no, go back to step 1 with more specific research.
@@ -35,7 +35,7 @@ Group gaps by visual impact and dependency:
 
 - GLM-5V-Turbo frame-sampling limitation: may report zero motion even when PSNR proves otherwise. PSNR is the arbiter of motion. Never let GLM motion verdict override PSNR.
 - GLM-5V-Turbo cannot be trusted for subtle water-surface presence detection. Use it for qualitative element assessment (color, texture, shape, placement).
-- Module edits must be headless (`blender -b -P`). GUI Blender shows stale linked values until `lib.reload()` (§15).
+- Module edits go through the running GUI Blender via MCP (never a second Blender); linked values are stale until `lib.reload()` or comp reopen (§15).
 - Comp-side Empty transforms are user-tuned — never modify from module scripts (§7).
 - Each iteration should produce a short test render BEFORE committing to a full 900-frame render.
 - Full resolution (4096x2048 SBS minimum) for all delivery video.

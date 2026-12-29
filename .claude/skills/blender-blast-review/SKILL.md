@@ -93,3 +93,35 @@ The default prompt asks for a water/trees/terrain comparison between reference f
 - GLM review text verbatim
 - For comparisons: side-by-side element analysis (water, trees, terrain)
 - GO / NO-GO for delivery
+
+## Step 6 — Fidelity Score vs Source Footage
+
+For CG-vs-footage integration loops, use `blender-blast-integrate`. The review-side rules:
+
+- **Check the reference before scoring.** A "truth" render that didn't show the footage (a hazy gradient) scored SSIM 0.874 against an equally smooth CG, so the number meant nothing. Look at the truth image next to the extracted footage frame first.
+- **Score only inside the footage's footprint.** Black fisheye corners match perfectly in both images and inflate full-frame SSIM/PSNR.
+- **Prove a change is live:** compute mean |diff| between consecutive renders. Exactly 0.000 means the edit went to data that doesn't render (orphan trap).
+- Seam metrics and band-RGB distances are guardrails, not the goal. Report them alongside the footage score, never in place of it.
+
+### Calibrate the score against the footage itself (iteration 9, 2026-11-16)
+
+- **Strict full-resolution SSIM can't reach 0.9, even for reality.** Footage frame 0 against drift-aligned frames 810/1620 scored 0.665/0.675. Smooth CG outscored real texture (0.517 vs 0.43 unaligned; a 2 px blur of the frame itself scored 0.65), so maximising strict SSIM rewards blur.
+- **Align for camera drift first.** The handheld clip drifted 15–32 px over 27 s (phase correlation on the static upper region).
+- **Use a calibrated coarse score.** Box-downsample the window 8× (~46 px across) and divide its SSIM by the footage's own score at that scale (0.851/0.797 → 0.824). Wrong layouts score 0.27–0.40. Report strict SSIM and PSNR alongside.
+- **Locate errors before choosing a lever.**
+  - A 12×8 window luminance grid (truth | scene) shows where the CG is wrong.
+  - A region oracle (paste the truth into one region, re-score) ranks levers by potential gain.
+  - Tools: `cc_bench/work/iter9_grid.py`, `measure_v2.py`, `guard_v2.py`.
+
+### Iteration 10 measurements (2026-11-16)
+
+- **Region splice.** Score the baseline with one region replaced by the candidate's pixels (`cc_bench/work/splice_iter10.py`). It shows where a candidate gains or loses, e.g. sun behind-right: wall +0.029, ridge −0.029, water −0.045. That guided the light-linked fix.
+- **Blur-graded oracles.** Paste the truth blurred at σ 0/4/8/12/16 into a region. If the gain survives σ 4–8, geometry can capture it. If it vanishes by σ 12 (Lake Champlain near water: +0.186 → +0.027), it's mid-frequency wave texture, which a random Ocean can't match.
+- **Is the structure static?** Score frame 0 against the temporal mean of the footage (every 90th frame) at the metric scale. Near water: 0.51 vs other single frames 0.36–0.38 vs flat 0.31, so about half the near-water structure is static (shadows, lakebed) and half is waves.
+- **Whole-image shift test.** Score the CG rolled ±4–12 px. A peak at (0,0) means placement is registered; a region that prefers a shift (the far ridge, +8 px) points at a footage-vs-CG projection offset, not a placement error.
+
+### Iteration 11 measurements (Lake Champlain, 2026-11-16: motion statistics vs the footage)
+
+- **Measure motion per region, at several lags, on the same projection as the CG** (window-alone truth renders, not raw video): mean abs diff and PSNR at lags 1/3/9/27/90, plus per-pixel temporal std. Footage near water: std 12.7, mean abs diff saturating at ~14 by lag 27 (0.3 s); CG at r1: std 5.1, saturating at ~5.8 by lag 27. Same timing, 0.4× amplitude. Tool: `cc_bench/work/motion_iter11.py`.
+- **Phase-correlation flow can read 0 on real moving water.** Footage shallows gave 0.0 px at lags 1–9: a static lakebed under changing glints. Don't report "no motion" from flow; PSNR and std are the arbiters.
+- **Check for camera drift in "locked-off" footage.** Lake Champlain drifts 2.25 px vertically and 1 px horizontally over 3 s. It lights up every trunk and horizon edge in the std map.

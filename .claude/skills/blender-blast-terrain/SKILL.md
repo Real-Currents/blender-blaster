@@ -205,3 +205,13 @@ dist_from_edge <- pmax(sqrt((xy[,1] - cx)^2 + (xy[,2] - cy)^2) - r_hires, 0)
 ```
 
 The high-res data still covers the full rectangle — all DEMHF cells are used. Only the blend onset shape changes from a square to a circle. The result is a smooth oval fade that reads as natural terrain rather than a data artifact. Update any gradient correction to use radial displacement vectors instead of axis-aligned ones to stay consistent with the circular boundary.
+
+## Waterline Cameras: Keep the Near Shore Under Water
+
+If the footage is shot from the waterline (water to the lens), any near-shore terrain in front of the camera that rises above the water surface reads as a large smooth bank. On Lake Champlain it filled the bottom ~40% of the fisheye where the footage shows shallow water and lakebed. Sink or cut that region below Z=0, or raise the water instance (`blender-blast-water`, Water to the Lens), and confirm against the footage frame.
+
+### Iteration 9 measurements (Lake Champlain, 2026-11-16)
+
+- **A distant ridge too pale vs footage is a specular problem first.** Set the terrain material's `Specular IOR Level` to 0, then add distance haze. Recipe and numbers are in `blender-blast-material` (iteration 9): 0.706 → 0.724 → 0.743.
+- **Edit the terrain look per scene without touching the module.** Use `Terrain.copy()` (it shares the 9.2M-poly linked mesh and copies the Displace modifier) with an OBJECT-level local material copy, instanced as described in `blender-blast-compose`. Verified pixel-identical before editing.
+- **Raising the water to flood a near bank isn't free.** See `blender-blast-water` (iteration 9): it also submerged near foreground features and lost score.

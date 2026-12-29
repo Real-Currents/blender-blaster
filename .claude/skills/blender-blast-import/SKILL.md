@@ -86,3 +86,25 @@ print(f"Placed {obj.name}: scale={round(s,2)}, loc={tuple(round(v,2) for v in ob
 - After `import_scene.gltf`, the imported object is in `bpy.context.selected_objects[-1]` — but always verify by name
 - `bpy.context.view_layer.update()` is required after scale/location changes before reading `dimensions` or `matrix_world`
 - For very small or very large objects, check `obj.dimensions` before and after scale to sanity-check
+
+## Verify Placement Is in Frame (learned on Lake Champlain)
+
+18 ShoreTree instances once cost a full render cycle without appearing in the VR180 frame (out of frame or occluded). Before rendering, project each placed object's bounding box through the scene camera (`world_to_camera_view`; for fisheye, test the angle from the camera axis against `fisheye_fov / 2`) and report any object that isn't visible.
+
+### Placing objects where the footage shows them (measured, iteration 9, 2026-11-16)
+
+- **Ray placement through the video window.** Map window (fx, fy) to a point on the VideoPlane quad by bilinear interpolation of its UV-corner vertices (from the mesh loops), cast a ray from the camera through it, then intersect z = 0 (waterline features) or stop at a distance D. Placed this way, the snag (0.672 → 0.706) and the near log (0.743 → 0.753) landed on the footage's features.
+- **Quad-linear placement drifts near the window edges.** A headland silhouette placed this way came out darker and higher than the footage at the edge cell (105 vs 147 lum), and every variant scored below baseline. For edge features, use Blender's own camera ray or a rendered marker probe.
+- **Removing wrongly placed objects can beat adding correct ones.** Dropping the misplaced `DeadTrees` gave +0.135, more than any addition.
+- **Thin structures don't register at the metric's scale.** Branches 2–3 px wide at ~7 m left the 8× coarse cells unchanged (dense snag tangle: 0.7552 → 0.7531).
+- **Set `visible_glossy = False` on added foreground when the footage water is choppy.** Otherwise the mirror-like Ocean draws long reflections the footage doesn't have (r3 trunk reflections pulled the near-water bands from 0.28 to 0.22).
+- **Judge procedural clusters over 2–3 seeds.** Seed-to-seed variance was about ±0.01 (tree wall r7 0.753 vs r7d 0.739 with similar profiles). A cluster that stops at the window border also breaks the plane-on seam (right-edge |dLum| +6.1 to +12.9).
+
+### Iteration 10 measurements (Lake Champlain, 2026-11-16; metric = coarse footprint SSIM ÷ 0.824)
+
+- **Ray probe: an exact render-pixel → world-ray map.** Add a temporary 500 m UV sphere centred on the camera. Give it Emission colour = `TexCoord.Object × 0.5/R + 0.5`, hide everything else, set view transform Standard / exposure 0 / no denoise, and render 32-bit OPEN_EXR at the scoring resolution. Load the EXR and save `pixels` as `.npy` (top row first): `dir = 2·rgb − 1` per pixel. With stereo pivot LEFT, the left eye is the camera itself. Validated: the VideoPlane quad corners project to the window bbox within ±1 px (0.04–0.08°). Then **reload the file before the next render** (see `blender-blast-render`). Tool: `cc_bench/work/probe_ray.py` (`pix2dir`, `world2pix`, `ray_at(col,row,z=…)`).
+- **Re-placing by probe rays beat every material lever.** The iteration-9 snag and log (quad-linear placement) were ~28 px off. Re-placed from traced pixels (trunk (323,512)→(358,574), 8 tangle segments, log (692,633)→(628,670)), they took integration 0.811 → 0.846.
+- **Objects at the waterline must sit above the Ocean surface.** Snag base z −0.15 → +0.05 was worth +0.020 (0.8259 → 0.8463): the waves hid the root tangle at −0.15.
+- **Traced masses as a coverage card.** For a tree wall too dense to model trunk by trunk: build a vertical plane through the traced waterline, then a lattice of pixel-ray ∩ plane vertices every 4 px with per-vertex float attributes (`cov` from a hand-traced edge, `con` from a traced conifer outline) and an Attribute → Mix(Transparent, BSDF) shader. 25 traced points plus 10 traced conifer clumps gave +0.056 (0.755 → 0.811) and +0.006. Tools: `cc_bench/work/gen_iter10.py`, `build_iter10.py`.
+- **Trunk width has a sharp optimum.** Traced trunks at 0.6× the traced pixel width scored best (×1.0 −0.014, ×0.8 −0.005, ×0.4 −0.004). The trunks were worth +0.008 net, the branches +0.004.
+- **Small features with positive oracles still lose when rendered imperfectly.** A traced dock (oracle +0.005) mirrored its dark front face in the water, rendered 14 px tall against the footage's 5 px, and scored −0.0066. Foam patches −0.001; the snag's reflection −0.0026.

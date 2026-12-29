@@ -84,3 +84,22 @@ print("Scene initialized")
 ## Orientation Contract
 
 +Y_world = real-North, +X_world = real-East. Camera rotation changes bearing; terrain never rotates. Water surface = Z=0. See `.claude/rules/blender.md §4`.
+
+## Matching Sky and Tone to Footage (learned on Lake Champlain)
+
+Measured on a VR180 fisheye render vs footage; details in `blender-blast-integrate/IMPROVEMENTS.md`:
+
+- **Don't saturate the sky with a HueSat node on the world.** S rises about 0.5 per unit, but it crushes R (139 → 56 at 1.9) and breaks the seam around a video window (top-edge dLum 6 → 24). Change the sky model or HDRI instead (sky type, turbidity/air/dust, HDRI choice and rotation).
+- **World strength scales every channel.** Dropping 2.4 → 2.2 fixed sky R but cost G −26 and B −39. A hue/saturation error isn't a brightness error.
+- **Exposure doesn't move the seam.** AgX Punchy 1.5 / 1.0 / 0.7 gave the same per-edge seam, because CG and window shift together.
+- Pick the active scene deliberately. A comp holding several scenes (e.g. `seq000_first_descent` + `LakeChamplain3D`) renders whichever is active, and the wrong one looked hazy and washed out. Verify `bpy.context.scene.name` and the saved active scene after reopen.
+
+### Iteration 9 measurements (Lake Champlain, 2026-11-16)
+
+- **Hosek-Wilkie ignores `sun_rotation`** (a Nishita property). 0.1 → 1.8/2.6/3.4 rad gave pixel-identical renders. It reads `Sky Texture.sun_direction`.
+- **Check that `sun_direction` agrees with the Sun lamp.** It was (0,0,1), a zenith sun, so the sky was uniform horizontally while the footage brightens toward the sun side. Setting it to the lamp's toward-sun vector (−0.5265, 0.6275, 0.5736; az 130°, el 35°) produced the footage's left-to-right gradient. Background strength had to be re-tuned (3.7 → 3.0). Integration 0.753 → 0.755. With the sun disc inside the fisheye frame, frac_blown stayed 0.
+- **Separate brightness errors from hue errors.** The CG sky was ~10% dark in all three channels at every row, a pure brightness error. Strength 3.0 → 3.7 brought the top band from 155 to 165 lum (footage 170), integration 0.515 → 0.526, and the seam top edge dLum from 6.0 to 2.2. Contrast the 2.4 → 2.2 cut above, which was a hue error.
+
+### Iteration 10 measurements (Lake Champlain, 2026-11-16)
+
+- **Light linking lets added foreground match the footage's lighting without relighting the scene.** The footage trees are front-lit, but moving the scene Sun behind-right lifted the trees (+0.029) while costing the ridge −0.029 and the water −0.045 (net 0.700 vs 0.755). Instead: a `TreeSun` (az 110°, el 40°, energy = Sun) with `light_linking.receiver_collection` = the tree collection, and the scene Sun's receiver collection = a collection holding the trees as EXCLUDE. Result: 0.770 (+0.015). Azimuth is sensitive: 120° cost −0.012, 135° −0.025; el 25°/55° −0.001/−0.003. This is a compositing cheat. Say so in the report.

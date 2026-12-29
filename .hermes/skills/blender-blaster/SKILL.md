@@ -1,102 +1,187 @@
 ---
 name: blender-blaster
-description: "Image-to-Blender-scene pipeline. Generate 3D meshes, terrain, water, and materials via AI services, then assemble in Blender using the MCP scripting interface. Includes VR180 fisheye rendering and objective render review."
-version: 1.0.0
+description: "Build, integrate, render and verify Blender scenes from images, video, DEMs and generated assets. Covers MCP-only scene editing, modular linked libraries, footage-to-CG convergence, coherent stereo geometry, VR180 native SBS rendering, objective review and resumable delivery. Incorporates blender-vr180-render and EdgeBench iterations 7–18."
+version: 2.0.0
+metadata:
+  hermes:
+    tags: [blender, vr180, stereo, render, ffmpeg, sbs, integration, terrain, water]
+    related_skills: []
 ---
 
 # Blender-Blaster
 
-Image-to-Blender-scene pipeline. Give it a description and an input image (optionally supplemented by DEMs, video, or other datasets) and it produces a full, detailed Blender `.blend` file — composed, lit, and ready for rendering or XR export.
+Blender-Blaster turns source images, video and terrain data into an assembled, lit, renderable Blender scene. It also closes the loop: **source footage → measured scene graph → real 3D scene → stereo render → objective comparison → targeted revision**.
 
-## Architecture
+This is the single Blender skill set. The former `blender-vr180-render` skill is merged here.
 
-### Modular Linked Libraries
+## Non-negotiable operating rules
 
-Each world element lives in its own `.blend` module:
+### 1. One GUI Blender, through MCP
 
-| Module | Contains |
-|--------|---------|
-| `lc_scene.blend` | Camera, lights, sky world, EEVEE settings |
-| `lc_terrain.blend` | NearShore + FarTerrain displaced grid meshes |
-| `lc_water.blend` | WaterPlane with Ocean Modifier + procedural water shader |
-| `lc_foreground.blend` | GLB-imported objects (trees, dock, props) |
-| `lc_detail.blend` | Composition — links all modules via collection-instance Empties |
+- Use only John's running GUI Blender and its MCP add-on on `127.0.0.1:9876`.
+- **Never** launch `blender -b`, another background Blender, a port clone, or a render daemon. Never kill or restart John's GUI Blender.
+- All probes, edits and renders go through `mcp__blender__execute_blender_code`, wrapped as described in [references/mcp-scripting-rules.md](references/mcp-scripting-rules.md).
+- If MCP is unavailable, ask John to start Blender/the add-on. Do not substitute a headless process.
+- Only one worker may drive Blender. Stop or wait for any other worker first.
+- Never select the RENDERED viewport with heavy assets. Use SOLID or MATERIAL; render to file only.
 
-Modules can be rebuilt independently. The composition file auto-refreshes linked libraries on open.
+### 2. Preserve John's scene and state
 
-### Blender MCP Server
+Before editing:
 
-- All Blender code uses the MCP scripting wrapper pattern (see references/blender-rules.md §1)
-- MCP tools: execute_blender_code, get_objects_summary, render_viewport_to_path, etc.
-- Port 9876 (localhost only)
+1. Read `bpy.data.filepath`, `bpy.context.scene.name`, `bpy.data.is_dirty`, frame range, fps and render settings.
+2. Confirm the expected file and **active scene** are loaded. A `.blend` can contain several scenes.
+3. Back up the working `.blend` before the first edit. Record its md5.
+4. Record user-tuned transforms, especially cameras, VideoPlane and collection-instance Empties. Do not overwrite them.
+5. Keep every candidate change reversible. Save only a measured, guarded, accepted state; never save a rejected experiment merely to "be safe".
 
-## Sub-Skills
+`bpy.data.is_dirty` does not reliably track every scripted datablock edit. Use named/idempotent build scripts and explicit checkpoints, not that flag alone.
 
-| Skill | Purpose |
-|-------|---------|
-| blender-blast-scene | Create/reset a module .blend with Camera, sky, EEVEE settings, Sun light |
-| blender-blast-terrain | Import PNG heightmap + JSON sidecar as displaced grid mesh with Bryce material |
-| blender-blast-water | Create Ocean Modifier water plane with 3-layer Noise4D bump and foam |
-| blender-blast-material | Apply/tune PBR/procedural shaders — bryce, water, video, rock, bark presets |
-| blender-blast-import | Import GLB mesh, apply 180° X rotation fix, scale and place via camera-ray projection |
-| blender-blast-compose | Link module collections into composition file via instance Empties |
-| blender-blast-render | Render stills and animation sequences, including VR180 stereo fisheye/equirect |
-| blender-blast-review | Review rendered frames and videos — frame inspection, PSNR motion, GLM-5V-Turbo video review |
-| image-blast-project | Create/inspect/manage an IMAGE-BLASTER project envelope |
-| image-blast-uncover | Main image analysis, object generation, plate decisionmaking |
-| image-blast-world | Generate 3D static environment from source/plate image via World Labs |
-| image-blast-3d | Generate one specified atomic 3D object via Hunyuan 3D / FAL |
-| image-blast-image-edit | Generate one image edit from explicit input images and prompt |
-| image-blast-plate | Generate clean plate/source cleanup image |
-| image-blast-sfx | Generate sound effects, object impacts, ambient loops |
-| image-blast-wildcard | Generic FAL escape hatch for arbitrary model/operation requests |
+### 3. Show and reproduce every payload
 
-## Key Rules (see references/blender-rules.md for full detail)
+- Write the payload into Blender's `mcp_script` text block, select it in the Scripting workspace, then `exec(compile(...))`.
+- Save non-trivial payloads as descriptively named `.py` files in the project's iteration/work directory before running them.
+- Return structured data in `result`; do not rely on scraped print output.
+- After edits, read back the actual rendered datablocks. A local orphan with the same name as a linked object is a classic silent no-op.
 
-1. MCP scripting wrapper — always inject into text editor before exec
-2. GPU safety — never switch to RENDERED viewport mode with heavy assets
-3. GLB import orientation — 180° X rotation after import
-4. +Y=North, +X=East orientation contract — rotate camera, never terrain
-5. View-independence for VR — no screen-space texture coordinates
-6. Modular linked-library architecture
-7. Preservation invariant — comp-side Empty transforms are user-tuned
-8. Water datum — Z=0 is water surface, not sea level
-9. DEM→Blender georeferencing via JSON sidecar
-10. Ocean modifier gotchas (driver corruption, spectrum enum values)
-11. Blender 5.x API changes
-12. MCP port 9876 behaviour
-13. Terrain material coordinate pitfall — sample heightmap via UV, never world Position
-14. Module collection linking — explicitly link new objects into the asset collection
-15. Linked-module orphan trap — edit module .blend headlessly (see `templates/edit_ocean_module.py` for a reusable headless-edit script)
-16. Water physics & look — per-vertex crests vs camera Z; Fresnel: roughness ≠ transparency; wave periodicity (spatial_size, repeat_x/y, depth)
-| 17. VR180 fisheye camera — `sensor_width = 2·r_edge` from the K polynomial (201.7mm, not 36mm)
-| 18. Encode & delivery — fps must match scene, VR180 metadata, small-file-as-symptom. **Delivery video must always be full resolution** (≥4096x2048 for VR180 SBS) — `resolution_percentage` is for MCP preview frames only, never for the final encode
-| 19. Cron jobs must self-terminate — never leave a recurring job running after its work is done. LLM-driven `no_agent=false` cron ticks burn credits indefinitely; prefer `no_agent=true` shell scripts with done-markers, or `terminal(background=True)` for bounded tasks.
+### 4. Verify on disk, not from reports
+
+- A successful operator or save call is not proof that a render changed. Render-diff every lever.
+- Check frame files, counts, timestamps, dimensions and checksums directly.
+- A monitor dying is not a render failure; MCP being unreachable is not proof that no frames landed.
+- Check free disk before and during sequences. Stop before the filesystem fills.
+- Do not claim an unrun render, review or score. Record skipped checks explicitly.
+
+## Choose the workflow
+
+| Need | Read |
+|---|---|
+| Understand source format and construct a scene graph | [references/scene-graph-and-sourcing.md](references/scene-graph-and-sourcing.md) |
+| Link modules and preserve composition transforms | [references/scene-graph-assembly.md](references/scene-graph-assembly.md) |
+| Match CG to source video with measured iterations | [references/integration-loop.md](references/integration-loop.md), then [references/integration-ledger.md](references/integration-ledger.md) |
+| Apply techniques from EdgeBench iterations 7–18 | [references/benchmark-techniques.md](references/benchmark-techniques.md) |
+| Build foliage or other geometry that must fuse in stereo | [references/stereo-geometry.md](references/stereo-geometry.md) |
+| Water, lakebed, waves, refraction, shadows and caustics | [references/water-and-lakebed.md](references/water-and-lakebed.md) |
+| Configure VR180 cameras and native SBS output | [references/vr180-render.md](references/vr180-render.md) |
+| Preserve separate left/right source-video eyes with native compositor Switch View | [references/stereo-source-compositor.md](references/stereo-source-compositor.md) |
+| Review frames, measure motion, encode and verify delivery | [references/delivery-verification.md](references/delivery-verification.md) |
+| AI video review scripts | [references/video-review-scripts.md](references/video-review-scripts.md) |
+| Unexpected output or an apparent tool/script malfunction | [references/debug-law.md](references/debug-law.md) |
+| Poly Haven assets | [references/poly-haven-api.md](references/poly-haven-api.md) |
+| image-blaster lineage and providers | [references/image-blaster-upstream.md](references/image-blaster-upstream.md) |
+| Relationship to the repo at `Projects/Currents/blender-blaster/` (v1 ancestor, unabsorbed scripts, rule-15 conflict) | [references/repo-lineage-map.md](references/repo-lineage-map.md) |
+
+## Pipeline
+
+```text
+[1] Inspect source
+    ffprobe + extracted frames; identify stereo layout, projection, fps and frame count
+    ↓
+[2] Build/revise the scene graph
+    typed objects, geospatial anchors, camera calibration, materials, temporal behaviour
+    ↓
+[3] Source assets
+    DEM terrain / CC0 library / generated site-specific mesh / procedural water and materials
+    ↓
+[4] Assemble modularly
+    module .blend collections linked through collection instances; preserve comp transforms
+    ↓
+[5] Establish valid ground truth
+    project the real footage through the same render camera; inspect it before scoring
+    ↓
+[6] Localise the gap
+    footprint metrics, luminance grids, region/blur oracles, ray surveys, stereo crops
+    ↓
+[7] Change one measured lever group
+    prove it is live → score spread frames → guard seams and physics → keep or revert → log
+    ↓
+[8] Verify stereo and sequence quality
+    both eyes/anaglyph, all required gate frames, frame spread, motion, crest/bed clearance
+    ↓
+[9] Deliver only with approval
+    one delivery test frame → time/disk estimate → resumable MCP chunks → review → encode
+```
+
+## Source-format rule
+
+Never infer the camera rig from a filename or caption. Run `ffprobe` and inspect extracted frames.
+
+- VR180 fisheye: circular content with black corners; use a calibrated Cycles PANO fisheye and native stereo SBS.
+- Narrow-FOV stereographic: rectilinear content into the corners, often portrait per eye; use the source's actual perspective/stereo model.
+- Record scene frame ↔ video frame mapping from movie `image_user` and fps. Do not assume 30 fps or frame zero.
+- For integration scoring, the source camera pose is unnecessary if the footage can be rendered through the CG camera on its existing VideoPlane. Source unprojection is needed for placing geometry, which is a separate task.
+
+## Scene graph and sourcing
+
+The scene graph is the persistent, editable description between iterations; the `.blend` is its materialisation. Update the graph and idempotent build scripts, not only unexplained live datablocks.
+
+| Element | Preferred source |
+|---|---|
+| Terrain | DEM/LiDAR/SRTM with a JSON sidecar; never invent site topography |
+| Common materials/objects | CC0 library such as Poly Haven |
+| Unique site-specific objects | Generated mesh or measured/traced real geometry |
+| Water and ripple motion | Procedural Ocean plus view-independent shader motion |
+| Surrounding vegetation | Structurally coherent 3D trees, linked variants |
+| Sky/lighting | Measured sky model/HDRI and lights, validated by render |
+
+**Lake Champlain exception:** no billboards or distant-vegetation cards. See below.
+
+## Permanent Lake Champlain scene rule
+
+**No rectangular meshes or surfaces except the VideoPlane.** This includes hidden objects, cards, billboards, quads, helper planes, stand-ins, rectangular water/lakebed sheets, Ocean Generate grids and camera-facing ribbons disguised as curves.
+
+- Bound water and lakebed by shoreline/terrain/bathymetry; run Ocean in Displace mode on that mesh.
+- Replace cards with coherent 3D structure, not random-depth particles.
+- Judge changes in both eyes. The mono score cannot see flatness.
+- **The rule beats the score.** Never restore a rectangle to recover points.
+- Inventory every mesh, including hidden and instanced objects, and evidence any claim that an edge is never visible.
+
+## Benchmark integration essentials
+
+The detailed procedure and full ledger are linked above. The short version:
+
+1. **Truth must actually contain the footage.** Two smooth gradients can score highly while both are wrong.
+2. **Calibrate the metric against the footage itself.** Full-resolution SSIM rewards blur; EdgeBench uses coarse 8× SSIM inside the window footprint, divided by the footage's measured ceiling.
+3. **Locate before tuning.** Region and blur-scale oracles rank possible gains; ray surveys identify what actually renders.
+4. **One lever, one hypothesis, one render diff.** Keep/revert on spread frames, not one lucky still or seed.
+5. **Guard the whole result.** Seam edges, side-water reflections, voids, blown pixels, crest clearance and both eyes.
+6. **Label footage-derived content.** Static fitted detail is not modelled geometry; include an on/off honesty switch.
+7. **Stereo coherence is a separate acceptance test.** Attached 3D structure fuses; independent random depths read as static.
+8. **Log failures too.** Do not repeat a rejected lever unless the regime changed; state what changed.
+
+## Rendering and delivery
+
+- Native `STEREO_3D` produces one SBS image per frame. Never stitch separate eye sequences for the normal VR180 path.
+- For a calibrated polynomial fisheye, solve `sensor_width = sensor_height = 2 × r_edge`; the default 36 mm sensor can turn a nominal 180° camera into a telephoto.
+- Render one delivery test frame first: confirm the fisheye circle, both eyes, window edges and exposure, and measure its time.
+- Long renders need John's go-ahead. Use small, resumable MCP chunks that skip existing valid frames; restore temporary settings afterwards.
+- Review frames **before** encoding. PSNR establishes motion; the video-review model judges visual quality. Neither substitutes for the other.
+- Encode with the live scene fps and actual first filename. Verify codec, pixel format, colour tags, dimensions, frame count, duration and bitrate with `ffprobe`.
+- Never overwrite source footage or an earlier deliverable. Write benchmark output to its own iteration directory, not the public delivery folder.
+
+## Project paths
+
+| Purpose | Path |
+|---|---|
+| Skill source repo | `/home/revlin/Projects/Currents/blender-blaster/` (NOT a mirror of this skill: it is the v1.0.0 ancestor with its own sub-skill family; see [references/repo-lineage-map.md](references/repo-lineage-map.md) before treating anything there as current doctrine) |
+| EdgeBench work and evidence | `/home/revlin/Projects/Currents/cc_bench/work/` |
+| Lake Champlain bench arena | `/home/revlin/Projects/Currents/webxr-champlain-portal/src/assets/bench_Lake_Champlain_nicole.blend` |
+| Modules | `/home/revlin/Projects/Currents/webxr-champlain-portal/src/assets/modules/` |
+| DEM heightmaps | `/home/revlin/Projects/Currents/webxr-champlain-portal/data/heightmaps/` |
+| Protected public deliveries | `/home/revlin/Projects/Currents/webxr-champlain-portal/public/assets/renders/` |
+
+Do not edit module `.blends` or `Lake_Champlain*.blend` from a benchmark iteration unless John explicitly changes that boundary.
+
+## Included tools
+
+- `scripts/measure_footprint.py` — calibrated coarse/strict footprint SSIM, PSNR and band profiles.
+- `scripts/verify_cycles_water_settings.py` — read-only live scene/render/Ocean/material report; assign its result to `result` through the MCP wrapper.
 
 ## Providers
 
-- 3D objects: Hunyuan 3D v3 via FAL AI (FAL_KEY env var)
-- Image editing/mattes: fal-ai/nano-banana-2/edit
-- Worlds: World Labs (WORLD_LABS_API_KEY env var)
-- Video review: z-ai/glm-5v-turbo via OpenRouter (OPENROUTER_API_KEY env var)
+- 3D objects: Hunyuan 3D via FAL
+- Image editing/mattes: FAL
+- Worlds: World Labs
+- Optional video review: `z-ai/glm-5v-turbo` via OpenRouter
 
-## Render Review Pipeline
-
-Every render goes through review before delivery:
-1. Frame-spread inspection (blackouts, projection, stereo, blown-out surfaces) — BEFORE encoding
-2. ffmpeg PSNR motion measurement (inf = static; finite dB = animating)
-3. ffprobe encode sanity (fps must match scene fps; small file = content symptom)
-4. GLM-5V-Turbo video review via video_analyze tool or scripts/check_glm_video.ts
-
-PSNR and GLM have fixed roles: PSNR is the arbiter of whether motion exists;
-GLM judges whether the output reads right visually. Use both, never one for the other's job.
-
-## Iterative Convergence Loop
-
-When a render needs to match a reference video, use the iterative convergence loop: inspect → implement → render → compare → improve → repeat until GLM-5V-Turbo finds no major content differences. See `references/iterative-convergence-loop.md` for the full pattern, prioritization strategy, and the Lake Champlain baseline gap analysis.
-
-## Project Directory
-
-Default: /home/revlin/Projects/Currents/blender-blaster/
-
-Load the project rules by running Hermes from that directory (CLAUDE.md auto-loads as project context).
+Provider availability is not evidence. If a review cannot run, report that and use the local frame/motion checks that did run.

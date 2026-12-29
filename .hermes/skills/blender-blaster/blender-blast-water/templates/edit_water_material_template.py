@@ -1,11 +1,13 @@
 """
-Template: Edit water material in a module .blend headlessly.
+Template: Edit water material in a module .blend via MCP in the running GUI Blender.
 
 This script opens a water module .blend, applies material changes (roughness,
 depth-gradient ColorRamp, lakebed plane, ocean time driver), and saves.
 
-Usage:
-    blender -b -P edit_water_material_template.py
+Usage (one instance — never `blender -b`):
+    Open the module with wm.open_mainfile in its own MCP call, then send this
+    file's content as the MCP payload. Afterwards reopen the comp file so
+    linked libraries refresh.
 
 Before running, set the variables in the CONFIG section below.
 """

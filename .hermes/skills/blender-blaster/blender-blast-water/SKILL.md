@@ -318,6 +318,20 @@ if diffuse:
 
 **The skill's own template code uses `ShaderNodeBsdfDiffuse` for foam** — this is acceptable ONLY if the foam mix factor is near-zero for most of the surface (foam is white and opaque by design). But if the same Diffuse BSDF is used as the non-foam fallback shader, it must be replaced with Glossy BSDF. When in doubt, use Glossy BSDF with roughness 0.05 and the same color.
 
+## Depth Color Ramp: It's About LAKEBED VISIBILITY, Not Surface Color
+
+**Critical correction (2026-08-22):** The brownish-green turbid tones near shore are NOT the water surface color — they come from **seeing the lakebed through transparent water**. Deep water is dark blue because light is absorbed before reaching the bottom.
+
+- The Depth Color Ramp controls the Mix Shader factor (Glossy reflection vs Principled refraction)
+- Near shore (shallow): more Principled BSDF (transmission 0.85) → you see the dark lakebed → brown/green tones
+- Far (deep): more Glossy BSDF (reflection) → sky reflection dominates → deep blue
+- Do NOT try to paint the water surface brown near shore — fix the lakebed texture and let refraction do the work
+- The lakebed material needs high-contrast textures (dark mud, sand, rocks) so they're visible through refraction
+
+## WaterPlane Z Position Must Match Scene Graph Datum
+
+The WaterPlane location Z must be 0.0 (lake surface datum). If it's at Z=1.0 or other value, foreground objects (dock, logs) calibrated to Z=0 will be fully submerged and invisible. Always verify WaterPlane Z matches the scene graph's `water_datum` before rendering.
+
 ## View-Independence Note
 
 All texture coordinates use `Generated` (object-space), never `Window` or `Camera`. This is required for VR — the scene must look correct from any viewing direction.

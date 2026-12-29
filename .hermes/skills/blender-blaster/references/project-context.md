@@ -52,7 +52,7 @@ See `.claude/rules/blender.md` for the 18 rules distilled from real production w
 12. MCP port 9876 behaviour
 13. Terrain material coordinate pitfall — sample heightmap via UV, never world Position
 14. Module collection linking — explicitly link new objects into the asset collection
-15. Linked-module orphan trap — `bpy.data.objects[...]` may hit a local orphan; edit module `.blend` headlessly
+15. Linked-module orphan trap — `bpy.data.objects[...]` may hit a local orphan; edit module `.blend` via MCP in the running GUI (one instance), then `lib.reload()`
 16. Water physics & look — per-vertex crests vs camera Z (measure ALL frames); Fresnel: roughness ≠ transparency
 17. VR180 fisheye camera — `sensor_width = 2·r_edge` from the K polynomial (201.7mm, not 36mm)
 18. Encode & delivery — fps must match scene, VR180 metadata, small-file-as-symptom

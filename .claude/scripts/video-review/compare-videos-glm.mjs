@@ -31,18 +31,6 @@ const MIME = {
 };
 
 const DEFAULT_MODEL = "z-ai/glm-5v-turbo";
-const DEFAULT_PROMPT = [
-  "I am showing you two videos of Lake Champlain.",
-  "Video A (first) is the original reference footage.",
-  "Video B (second) is a VR180 fisheye stereo render from a Blender 3D scene.",
-  "Please compare the quality of the following elements between the two videos:",
-  "1. WATER: Compare the appearance, motion, and realism of the water surface.",
-  "2. TREES: Compare the dead trees / branches — their shape, texture, and placement.",
-  "3. TERRAIN: Compare the landscape / ground — elevation, texture, and naturalness.",
-  "For each element, describe what you see in both videos and assess how closely",
-  "the Blender render (Video B) matches the reference footage (Video A).",
-  "Be specific about differences in color, detail, and realism.",
-].join("\n");
 
 const WARN_BYTES = 25 * 1024 * 1024;
 
@@ -64,7 +52,7 @@ function loadVideoDataUrl(path) {
 }
 
 function parseArgs(argv) {
-  const args = { videoA: null, videoB: null, prompt: DEFAULT_PROMPT, model: DEFAULT_MODEL };
+  const args = { videoA: null, videoB: null, prompt: null, model: DEFAULT_MODEL };
   const positional = [];
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
@@ -77,6 +65,9 @@ function parseArgs(argv) {
     throw new Error(
       "Usage: compare-videos-glm.mjs <videoA.mp4> <videoB.mp4> [--prompt \"...\"] [--model id]"
     );
+  }
+  if (!args.prompt) {
+    throw new Error("A --prompt is required.");
   }
   args.videoA = positional[0];
   args.videoB = positional[1];
@@ -108,9 +99,7 @@ async function main() {
       role: "user",
       content: [
         { type: "text", text: prompt },
-        { type: "text", text: "Video A (reference footage):" },
         { type: "video_url", videoUrl: { url: a.url } },
-        { type: "text", text: "Video B (Blender VR180 render):" },
         { type: "video_url", videoUrl: { url: b.url } },
       ],
     },

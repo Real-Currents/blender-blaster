@@ -1,0 +1,153 @@
+You are building a scene graph representation of a Lake Champlain lakeshore scene and then assembling it as a Blender 3D scene that can be rendered as a VR180 fisheye stereoscopic video.
+
+## THE GOAL
+
+Create a typed, hierarchical, spatially-anchored scene graph JSON, populate it with real data, then use the Blender MCP server (port 9876, already running) to assemble a renderable 3D scene. The final result must be a Blender .blend file that can be rendered as a VR180 fisheye FOV stereographic video.
+
+## VIDEO REFERENCE
+
+A 27-second stereoscopic video of Lake Champlain (NOT VR180 — narrow FOV ~70-85° rectilinear, portrait SBS, ~1032×2208 per eye, 90fps, 2064×2208 total, human interpupillary baseline ~63mm). The video shows:
+- Low camera near water level
+- Foreground: gnarled tree stump with exposed roots in shallow water (left side)
+- Midground: cluster of 5+ bare dead deciduous trees standing in water (right side), weathered wooden dock extending from right shore
+- Background: distant rolling forested hills across the lake
+- Sky: clear deep cerulean blue, cloudless
+- Lighting: bright midday sun from high angle, sharp shadows
+- Water: shallow turbid greenish-brown near shore transitioning to deep cerulean blue; wind-driven capillary ripples with specular highlights
+- Season: late autumn/early spring (leafless deciduous trees)
+
+## DEM DATA (REAL GEOSPATIAL — NOT AI GENERATED)
+
+Located at: /home/revlin/Projects/Currents/webxr-champlain-portal/data/heightmaps/
+
+Near-shore high-res (lc_near_shore.png):
+- 0.7m/px, 4120×4120, z_range 36.6m
+- UTM: 629551.6E - 632435.0E / 4893728.9N - 4896612.3N
+- CRS: EPSG:32618
+
+Far terrain (lc_far_terrain.png):
+- 5m/px, 6000×6000, z_range 599.6m
+- UTM: 616184.1E - 646184.7E / 4880258.8N - 4910259.3N
+
+Unified composite (lc_terrain.png):
+- 5m/px, 6000×6000, z_range 595.5m
+- Same extent as far terrain
+
+Section subsets: lc_section_near_shore.png (0.7m/px), lc_section_lake_horizon.png (26.8m/px), lc_section_adirondacks.png (26.8m/px)
+
+Camera anchor: UTM (631195, 4895252), lake surface ASL ~29.5m (Blender Z=0)
+SRTM calibration: bias_mean 1.13m, bias_sd 3.21m (SRTM vs high-res)
+
+Each PNG has a .json sidecar with the same name containing: z_min_m, z_max_m, z_range_m, px_size_m, py_size_m, nrow, ncol, crs, xmin, xmax, ymin, ymax.
+
+## EXISTING BLENDER SCENE
+
+The Blender MCP server is running at localhost:9876. A blend file is already open:
+/home/revlin/Projects/Currents/webxr-champlain-portal/src/assets/Lake_Champlain.blend
+
+Existing scene objects: Camera.001, Sun, LakeBed mesh, Sphere, Suzanne, plus linked module instances:
+- lc_terrain_instance (EMPTY → lc_terrain collection)
+- lc_water_instance (EMPTY → lc_water collection)  
+- lc_foreground_instance (EMPTY → lc_foreground collection)
+
+Existing module .blend files:
+- /home/revlin/Projects/Currents/webxr-champlain-portal/src/assets/modules/lc_terrain.blend
+- /home/revlin/Projects/Currents/webxr-champlain-portal/src/assets/modules/ocean_modifier.blend (water)
+
+## BLENDER MCP RULES (CRITICAL)
+
+1. Every code payload via execute_blender_code must use the scripting wrapper pattern:
+```python
+code = """
+# actual payload
+import bpy
+...
+"""
+name = "mcp_script"
+if name in bpy.data.texts:
+    bpy.data.texts[name].clear()
+else:
+    bpy.data.texts.new(name)
+bpy.data.texts[name].write(code)
+exec(compile(code, name, 'exec'))
+```
+
+2. NEVER switch viewport to RENDERED mode — use MATERIAL or SOLID only. GPU crash risk.
+3. Water datum: Z=0 = lake surface (not sea level). Terrain z_offset = z_min_m - 29.5 + 0.5 * z_range_m.
+4. Orientation: +Y=North, +X=East. Rotate camera, never terrain.
+5. Save .blend after MCP edits. Never call MCP while Blender is rendering.
+6. VR180 fisheye camera: sensor_width = 2 * r_edge from K polynomial (201.7mm for our setup).
+7. For terrain materials: sample heightmap PNG via UV, never world-space Position node.
+8. After mesh creation, explicitly link into named collection.
+
+## POLY HAVEN API (FREE, CC0 ASSETS)
+
+API base: https://api.polyhaven.com
+Endpoints (all GET, no auth):
+- /types — ["hdris","textures","models"]
+- /assets — full asset list with metadata
+- /info/{id} — individual asset info (categories, tags, dimensions, polycount, download_count)
+- /files/{id} — file list with download URLs (formats: jpg/png/exr/blend at 1k/2k/4k/8k)
+- /taxonomy — category taxonomy + attribute schema
+
+Key assets relevant to our scene (confirmed via API testing):
+- modular_wooden_pier — 3D model of weathered wooden dock/pier, has .blend format with full PBR textures (poles_diff, planks_nor_dx, planks_rough, etc.), 84780 polys
+- coast_rocks_01-05, coast_land_rocks_02-04, coast_line_01-02 — shoreline rock 3D models
+- boulder_01 — foreground boulder model
+- aerial_rocks_01-04 — terrain rock formations
+- bark_brown_01/02, bark_willow — bark textures (for dead tree material)
+- brown_mud, brown_mud_02/03, brown_mud_dry — mud textures (shoreline)
+- aerial_mud_1 — terrain mud model
+- aerial_beach_01-03 — beach terrain models
+- grass_bermuda_01 — grass ground cover
+- coast_rocks_01, coast_rocks_05 — coastal rock textures
+- bark_debris_01 — bark debris ground cover
+
+Clear sky HDRIs for lighting:
+- cliffside — outdoor, nature, midday, clear, high contrast
+- countrytrax_midday — outdoor, nature, clear, midday
+- circus_maximus_2 — outdoor, clear, midday
+
+Download URLs pattern: https://dl.polyhaven.org/file/ph-assets/{Textures|Models|Hdris}/{format}/{res}/{asset_id}/{filename}
+
+## SCENE GRAPH SCHEMA REQUIREMENTS
+
+1. Root node: CRS, camera anchor UTM, water datum ASL
+2. CameraNode: VR180 fisheye stereo setup (sensor_width=201.7mm, stereo baseline, fisheye projection)
+3. TerrainNode: sourced from DEM, references heightmap PNG paths + JSON sidecars, z_offset, subdivisions, material
+4. WaterNode: Ocean modifier parameters, zones (shoreline/turbid, mid, deep), color gradients, transparency, wave params
+5. ObjectNodes: each element (stump, dead_trees, dock, driftwood, submerged_rocks) with type, source, spatial transform, material, temporal behavior, LOD
+6. EnvironmentNode: sky (HDRI or procedural), sun (angle, color temp, intensity), atmosphere
+7. VegetationNode: distant forest (billboard/low-poly)
+8. Each node: type, source (dem/library/ai_generated/procedural), spatial transform, material assignment, temporal behavior, LOD, sourcing status
+
+## DELIVERABLES
+
+1. Write the scene graph schema to:
+   /home/revlin/Projects/Currents/webxr-champlain-portal/data/scene_graph_schema.json
+
+2. Write the populated scene graph to:
+   /home/revlin/Projects/Currents/webxr-champlain-portal/data/lake_champlain_scene_graph.json
+
+3. Use the Blender MCP server to:
+   a. Read the scene graph
+   b. Download relevant Poly Haven assets (start with 2k resolution to save time/space)
+   c. Import terrain from DEM heightmaps (displaced grid with TerrainBryce material)
+   d. Set up water with Ocean modifier
+   e. Import/place Poly Haven assets (dock, rocks, bark materials)
+   f. Set up VR180 fisheye stereo camera
+   g. Set up lighting (sun + HDRI)
+   h. Save the .blend file
+
+4. Render at least 3 test frames to verify the scene before completing.
+
+## WORKFLOW
+
+1. First: research and test the Poly Haven API — query assets, find the best matches, download a test file
+2. Second: draft the scene graph schema JSON and the populated instance JSON
+3. Third: use Blender MCP to build the scene — import terrain, water, objects, lighting
+4. Fourth: set up VR180 fisheye stereo camera
+5. Fifth: render 3 test frames and verify
+6. Sixth: save .blend and report
+
+Start by researching the Poly Haven API and drafting the scene graph schema. Then proceed to Blender assembly.

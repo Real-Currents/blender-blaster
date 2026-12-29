@@ -7,7 +7,7 @@ Render output from a Blender scene for world `$0`.
 
 ## Instructions
 
-**NEVER** set `space.shading.type = 'RENDERED'` or trigger viewport rendering with heavy assets loaded. This can crash the system via VRAM exhaustion. See `.claude/rules/blender.md §2`.
+Never call `mcp_blender_execute_blender_code` while Blender is already rendering an animation. Either wait for the render to finish, or stop Blender first. A blocked Blender main thread cannot process MCP commands and attempts will timeout. For long sequences, use the proven 5-frame MCP chunk batch renderer with `render_batch_state.json` in the `renders/` parent directory, expecting 300s MCP timeouts and resuming from disk count.
 
 **CRITICAL — Recurring cron jobs must self-terminate.** Never leave a recurring cron job running after its work is done. LLM-driven `no_agent=false` cron ticks spawn a full agent session every time, burning OpenRouter credits indefinitely once the task completes. **Observed 2026-07-06:** a "Batch Render Chain" job exhausted OpenRouter credits this way. Prefer `no_agent=true` shell scripts with a done-marker, `cronjob(action='pause')` when an LLM agent finishes its task, or `terminal(background=True, notify_on_complete=True)` for bounded multi-hour work. See `.claude/rules/blender.md §19`.
 
@@ -106,8 +106,8 @@ All four categories diverged independently in the Lake Champlain detail file. Ea
 
 ### Syncing World/HDRI Between Blend Files
 
-**Reading World settings from a reference .blend (headless inspection is OK):**
-`blender -b <reference.blend> -P <inspect_script.py>` is fine for *reading* scene data — the prohibition on `blender -b` is specifically for *rendering*, not inspection. Use this to read World node trees, light settings, and view settings from the comp/reference file without opening it in the GUI.
+**Reading World settings from a reference .blend (one-instance rule — never a second Blender):**
+Inspect through the running GUI Blender via MCP. Enumerate a file's contents without opening it with `bpy.data.libraries.load(path)`, or link its scene datablock and read render/world settings from the link (see `references/scene-graph-assembly.md`). For a full node-tree read, `wm.open_mainfile` in its own MCP call after checking `bpy.data.filepath`/`bpy.data.is_dirty`, and restore the previous file afterwards.
 
 **Blender 5.1 World node API pitfalls (cost 3 failed inspection attempts in one session):**
 - `ShaderNodeBackground.strength` does NOT exist as an attribute — it's an input: `node.inputs['Strength'].default_value`
@@ -117,8 +117,8 @@ All four categories diverged independently in the Lake Champlain detail file. Ea
 
 **Applying World/HDRI settings to a module via MCP:**
 When the user asks you to "add the same sky environment from file A to file B," the procedure is:
-1. Read the reference file's World node tree headlessly (`blender -b -P`): get node types, connections, HDRI image path, Mapping scale, Background color/strength, Sun light settings, and view transform/exposure/look.
-2. Read the target file's current World node tree (via MCP if open, or headless if not).
+1. Read the reference file's World node tree via MCP (`wm.open_mainfile` in its own call, or linked-scene read per `references/scene-graph-assembly.md`): get node types, connections, HDRI image path, Mapping scale, Background color/strength, Sun light settings, and view transform/exposure/look.
+2. Read the target file's current World node tree via MCP.
 3. Via MCP `execute_blender_code`: remove nodes that don't exist in the reference (e.g. Sky Texture), add missing nodes (e.g. TexCoord, Mapping, Environment Texture), load the HDRI image, reconnect the node chain, and update Sun light + view settings to match.
 4. See `references/world-hdri-sync.md` for the full code template and a worked example.
 
@@ -150,62 +150,41 @@ When configuring VR180 stereo programmatically, several attributes differ from o
   cam.data.sensor_width = 201.7  # 180° FOV
   scene.render.use_multiview = True
 
-  # === OPTION A: Separate L/R files (for ffmpeg hstack pipeline) ===
-  scene.render.views_format = 'MULTIVIEW'
-  scene.render.image_settings.views_format = 'INDIVIDUAL'
-  scene.render.views[0].use = True  # left
-  scene.render.views[1].use = True  # right
-  # Produces: frame_NNNN_L.png (2048×2048), frame_NNNN_R.png (2048×2048)
-
-  # === OPTION B: Combined SBS output (single image per frame) ===
-  # scene.render.views_format = 'STEREO_3D'
-  # scene.render.image_settings.views_format = 'STEREO_3D'
-  # scene.render.image_settings.stereo_3d_format.display_mode = 'SIDEBYSIDE'
-  # Produces: frame_NNNN.png (2048×4096 SBS)
+  # VR180 SBS output must be a SINGLE combined image per frame.
+  # Never render separate L/R files and ffmpeg-stitch them — that workflow
+  # was used once and produced wrong output. Native SBS is the only path.
+  scene.render.views_format = 'STEREO_3D'
+  scene.render.image_settings.views_format = 'STEREO_3D'
+  scene.render.image_settings.stereo_3d_format.display_mode = 'SIDEBYSIDE'
+  # Produces: frame_NNNN.png at 4096×2048 (2048×2048 per eye)
   ```
-  **Always use Option A** when the ffmpeg hstack pipeline is the downstream encoding step, since hstack expects separate L/R inputs.
-- **CLI render produces separate L and R frames:** `frame_0001L.png` and `frame_0001R.png`. These are NOT SBS-combined. To produce a single SBS video, either use the CLI `-F PNG` (produces separate L/R) and combine with ffmpeg, or render directly from Blender GUI with the stereo3d format set to SIDEBYSIDE (produces combined SBS PNGs). The CLI `-a` flag with multiview produces separate per-eye files.
-  - **Per-eye resolution equals the full render resolution.** When `resolution_x=2048, resolution_y=2048` with stereo SBS, each eye PNG is 2048×2048. The hstacked SBS video is therefore 4096×2048. This is the correct VR180 delivery resolution. **NEVER use `resolution_x=4096` — that produces 8192×2048 SBS which the user has explicitly forbidden.** The reference file (`Lake_Champlain.blend`) uses 2048×2048.
+
+- **Per-eye resolution equals the full render resolution.** When `resolution_x=2048, resolution_y=2048` with stereo SBS, the combined SBS image is 4096×2048. This is the correct VR180 delivery resolution. **NEVER use `resolution_x=4096` — that produces 8192×2048 SBS which is wrong.** Also, never render twice the width to get each eye at 4096 — set 2048×2048 and let Blender's multiview handle the SBS layout. The reference file (`Lake_Champlain.blend`) uses 2048×2048.
 
   **CRITICAL — Two settings control stereo output format (Blender 5.1).** `scene.render.views_format` and `scene.render.image_settings.views_format` are DIFFERENT properties that must be set together:
   - `scene.render.views_format`: `'STEREO_3D'` or `'MULTIVIEW'` — controls the multiview mode
   - `scene.render.image_settings.views_format`: `'STEREO_3D'` or `'INDIVIDUAL'` — controls the OUTPUT FORMAT (combined vs separate files)
 
-  For **separate L/R files** (`frame_NNNN_L.png` + `frame_NNNN_R.png`, each 2048×2048) needed by the ffmpeg hstack pipeline:
-  ```python
-  scene.render.views_format = 'MULTIVIEW'
-  scene.render.image_settings.views_format = 'INDIVIDUAL'
-  # Views must be configured with filename suffixes:
-  # scene.render.views[0].file_suffix = '_L'  (left)
-  # scene.render.views[1].file_suffix = '_R'  (right)
-  ```
-
-  For **combined SBS output** (single `frame_NNNN.png` at full SBS resolution):
+  **Always use the combined-SBS config for VR180 delivery:**
   ```python
   scene.render.views_format = 'STEREO_3D'
   scene.render.image_settings.views_format = 'STEREO_3D'
   scene.render.image_settings.stereo_3d_format.display_mode = 'SIDEBYSIDE'
   ```
 
-  **Pitfall:** Setting only `scene.render.views_format = 'MULTIVIEW'` WITHOUT `scene.render.image_settings.views_format = 'INDIVIDUAL'` produces combined SBS images (e.g. `frame_0630.png` at 2048×4096) instead of separate `_L`/`_R` files. This was discovered during batch rendering when existing frames 0-629 were separate L/R (4.4 MB each) but new frames 630+ came out as combined SBS (8.9 MB each) — the `image_settings.views_format` was still `'STEREO_3D'` from a previous session's settings. Always verify BOTH properties when resuming a batch render, and check the first output frame's dimensions/naming against existing frames before proceeding with the full chunk.
+  **DO NOT use separate L/R output.** A previous workflow rendered `frame_NNNN_L.png` + `frame_NNNN_R.png` and ffmpeg-hstacked them, but this was abandoned because it does not match how the reference scene renders. The correct output is one `frame_NNNN.png` per frame at full 4096×2048 SBS resolution.
 
   **Pitfall:** `scene.render.image_settings.stereo_3d_format.interlace_type` only accepts `'ROW_INTERLEAVED'`, `'COLUMN_INTERLEAVED'`, `'CHECKERBOARD_INTERLEAVED'` — NOT `'ROW'`. Attempting to set `interlace_type = 'ROW'` raises a TypeError.
 
-  **Combining separate L/R frames into SBS video with ffmpeg hstack:**
+  **Encode directly from the single-image sequence:**
   ```bash
-  ffmpeg -y -framerate <scene_fps> \
-    -i "<dir>/frame_%04d_L.png" \
-    -framerate <scene_fps> \
-    -i "<dir>/frame_%04d_R.png" \
-    -filter_complex "[0:v][1:v]hstack=inputs=2" \
-    -fps_mode cfr \
-    -c:v libx264 -pix_fmt yuv420p -crf 18 -preset fast \
-    -r <scene_fps> -movflags +faststart \
-    "<output>.mp4"
+  ffmpeg -y -framerate <scene_fps> -start_number <first> \
+    -i "<dir>/frame_%04d.png" \
+    -c:v libx265 -preset slow -crf 18 -pix_fmt yuv420p10le \
+    -color_primaries bt709 -color_trc bt709 -colorspace bt709 \
+    -tag:v hvc1 -movflags +faststart "<output>.mp4"
   ```
-  **CRITICAL — `-fps_mode cfr` (after `-filter_complex`, before `-c:v`) is REQUIRED.** Without it, the `hstack` filter combined with ffmpeg's default `-vsync auto` silently drops 12–36 frames from a 900-frame encode (900→884). The `duration` field in ffprobe is NOT reliable for detecting this — it shows 30.0s even with 884 frames. Always verify with `ffprobe -count_frames -show_entries stream=nb_read_frames`. See `blender-blast-batch-render/references/final-encoding-pipeline.md` failure mode #6 for full diagnostics. NOTE: `-fps_mode cfr` and `-r` together work fine (CFR + explicit output framerate); the contradictory error only occurs with VFR modes.
-  **Pitfall:** Blender multiview writes `frame_NNNN_L.png` / `frame_NNNN_R.png` — there IS an underscore before the `L`/`R` view suffix. The ffmpeg `-i` pattern must be `frame_%04d_L.png`, NOT `frame_%04dL.png` (which matches zero files silently). Same for the HEVC SBS encode below.
-  **Pitfall:** Without `-r <scene_fps>` on the output, ffmpeg may infer a wrong framerate (e.g. 150fps instead of 30fps) from the PNG sequence timing. Always set `-r` explicitly on output when using hstack. Also, `-framerate` must be specified before EACH input that needs it — it's a per-input option, not global.
+  Verify the final dimensions with `ffprobe`: width must be 2× height (e.g. 4096×2048).
 
 ### Long Sequences: MCP Chunked Rendering
 
@@ -513,5 +492,5 @@ Never claim to have watched a video you couldn't actually load. Be upfront: "I c
 - **MCP chunked rendering.** The user explicitly forbade `blender -b` headless CLI rendering. Always use `mcp_blender_execute_blender_code`. For animation sequences, render in 5-frame chunks — the user's explicit directive. The MCP timeout is 300s; ~5 frames at 8 samples fits within this window. If MCP times out, the render continues in Blender's main thread — reconnect and check disk for completed frames, then resume from the next chunk.
 - **Render preview timer for MCP renders.** Register a `bpy.app.timers` callback that polls the render output directory every 2 seconds and loads the latest frame into the Image Editor in the Rendering workspace. This lets the user watch each frame appear as it renders. See `blender-blast-monitor` skill for the timer code.
 - **Scene property sync checklist.** When a detail file produces wrong renders, check ALL four categories: render settings, camera data (PANO/fisheye/sensor), World/HDRI nodes, and Cycles samples. Each can diverge independently. See the "Sync ALL scene properties" section above.
-- **`blender -b` for inspection is OK.** The prohibition on `blender -b` is specifically for *rendering*. Using `blender -b <file.blend> -P <script.py>` to read scene data (World nodes, light settings, render properties) without opening the GUI is fine and fast. This is the standard way to inspect a reference file's settings without disrupting the user's Blender session.
+- **Inspection via MCP only.** Since the one-instance rule (2026-11-14) the old `blender -b` inspection shortcut is retired along with headless rendering. Read scene data through the running GUI: `bpy.data.libraries.load()` for enumeration/linked-scene reads, or `wm.open_mainfile` in its own MCP call for deep reads (restore the previous file afterwards).
 - **Discord delivery of large renders.** A full 900-frame 4096×2048 HEVC render can be 100+ MB, far exceeding Discord's 25 MB limit. Create a Discord-friendly preview at reduced resolution: `ffmpeg -y -i <full.mp4> -vf "scale=1920:960" -c:v libx265 -preset medium -crf 28 -tag:v hvc1 -pix_fmt yuv420p -an <discord.mp4>`. A 30s 4096×2048 render compresses to ~8-9 MB at 1920×960 CRF 28. Upload this to Discord, then keep the full-res original at its path. See `references/world-hdri-sync.md` for World/HDRI sync procedure.
